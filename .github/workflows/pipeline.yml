@@ -36,7 +36,7 @@ jobs:
             [ -f "$f" ] || { echo "::error::missing $f"; exit 1; }
           done
       - name: Secret scan (gitleaks)
-        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1 dir /repo --no-banner --redact
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1 dir /repo --no-banner --redact --verbose
       - name: Workflow lint (actionlint)
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
       - name: Dockerfile lint (hadolint)
@@ -66,7 +66,7 @@ jobs:
       - name: Smoke test (container starts and answers health)
         run: |
           docker run -d --name smoke -p "$APP_PORT:$APP_PORT" "$IMAGE:ci"
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             curl -fsS "http://127.0.0.1:$APP_PORT$HEALTH_PATH" && exit 0
             sleep 2
           done

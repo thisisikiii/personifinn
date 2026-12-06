@@ -1,0 +1,3 @@
+# Labels of this project's self-hosted runners, so actionlint accepts them.
+self-hosted-runner:
+  labels: [fleet-prod, fleet-agent-prod, declaude-deploy]
