@@ -94,7 +94,6 @@ jobs:
     # Self-hosted runner on the Swarm manager rizqime. Never used by pull requests.
     runs-on: [self-hosted, fleet-prod]
     environment: { name: prod, url: https://personifinn.site }
-    concurrency: { group: deploy-prod-${{ github.repository }}, cancel-in-progress: false }
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
