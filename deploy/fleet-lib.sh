@@ -13,7 +13,7 @@ preflight() {
   echo "preflight ok: $(hostname), $root has ${free_gb} GB free"
   if [ "$free_gb" -lt 6 ]; then
     echo "low disk: pruning before the build"
-    KEEP=1 sh deploy/prune.sh "$img"
+    sh deploy/prune.sh "$img"
     free_gb=$(df -P -BG "$root" | awk 'NR==2{print int($4)}')
     [ "$free_gb" -ge 3 ] || { echo "::error::only ${free_gb} GB free on $root after prune"; return 1; }
   fi
