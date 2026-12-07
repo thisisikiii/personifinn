@@ -12,6 +12,6 @@
     "test": "node --test"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.9.0"
+    "@anthropic-ai/sdk": "^1.17.0"
   }
 }
