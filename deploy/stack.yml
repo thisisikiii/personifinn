@@ -1,0 +1,24 @@
+# Personifinn on the fleet Swarm (stack "personifinn"). Deployed by deploy/deploy.sh from the GitHub pipeline.
+# Manual deploy on the manager: PF_IMAGE=localhost:5000/personifinn-app:<tag> docker stack deploy --detach=false -c deploy/stack.yml personifinn
+# SQLite: one replica only, pinned to the node that holds the data volume (stop-first updates).
+# Public traffic arrives through cloudflared (stack "edge") on fc-net, at personifinn_app:8080.
+services:
+  app:
+    image: ${PF_IMAGE:?set PF_IMAGE}
+    volumes: [data:/data]
+    networks: [fc-net]
+    deploy:
+      replicas: ${PF_REPLICAS:-1}
+      endpoint_mode: dnsrr
+      placement: { constraints: ["node.labels.fc.personifinn==true"] }
+      restart_policy: { condition: any }
+      # The image HEALTHCHECK gates the update; a task that never gets healthy rolls the service back.
+      update_config: { parallelism: 1, order: stop-first, failure_action: rollback, monitor: 30s }
+      rollback_config: { parallelism: 1, order: stop-first }
+
+volumes:
+  data:
+
+networks:
+  fc-net:
+    external: true

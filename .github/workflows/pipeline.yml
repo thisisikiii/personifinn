@@ -1,0 +1,110 @@
+# DevSecOps pipeline: 1 prereq checks -> 2 image build and verify + 3 test and validate -> 4 deploy prod -> 5 prune images.
+# Pull requests run stages 1-3 only. A push to main (a merged PR) runs all five.
+name: pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# The GITHUB_TOKEN can only read the repo. Jobs ask for more only if they need it.
+permissions:
+  contents: read
+
+# One prod deploy at a time; a newer PR push cancels the older PR run.
+concurrency:
+  group: pipeline-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: personifinn-app
+  HEALTH_PATH: /healthz
+  APP_PORT: "8080"
+
+jobs:
+  prereq:
+    name: 1 prereq checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Required files
+        run: |
+          for f in Dockerfile package-lock.json deploy/stack.yml deploy/deploy.sh deploy/prune.sh deploy/fleet-lib.sh; do
+            [ -f "$f" ] || { echo "::error::missing $f"; exit 1; }
+          done
+      - name: Secret scan (gitleaks)
+        run: docker run --rm -v "$PWD:/repo" -w /repo zricethezav/gitleaks:v8.30.1 dir /repo --no-banner --redact --verbose
+      - name: Workflow lint (actionlint)
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
+      - name: Dockerfile lint (hadolint)
+        run: docker run --rm -i hadolint/hadolint:v2.15.1 hadolint --failure-threshold error - < Dockerfile
+      - name: Shell scripts syntax
+        run: for f in deploy/*.sh; do sh -n "$f"; done
+
+  image:
+    name: 2 image build and verify
+    needs: prereq
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker build --pull -t "$IMAGE:ci" .
+      - name: Vulnerability scan (trivy, fail on fixable CRITICAL)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.77.0 image \
+            --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --no-progress "$IMAGE:ci"
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.77.0 image \
+            --scanners vuln --severity CRITICAL --ignore-unfixed --no-progress --quiet --exit-code 1 "$IMAGE:ci"
+      - name: Runs as non-root
+        run: |
+          u=$(docker image inspect -f '{{.Config.User}}' "$IMAGE:ci")
+          [ -n "$u" ] && [ "$u" != root ] && [ "$u" != 0 ] || { echo "::error::image runs as root"; exit 1; }
+      - name: Smoke test (container starts and answers health)
+        run: |
+          docker run -d --name smoke -p "$APP_PORT:$APP_PORT" "$IMAGE:ci"
+          for _ in $(seq 1 30); do
+            curl -fsS "http://127.0.0.1:$APP_PORT$HEALTH_PATH" && exit 0
+            sleep 2
+          done
+          docker logs smoke; exit 1
+
+  test:
+    name: 3 test and validate
+    needs: prereq
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Unit and API tests
+        run: npm test
+      - name: Dependency audit (fail on critical in production deps)
+        run: npm audit --omit=dev --audit-level=critical
+
+  deploy:
+    name: 4 deploy prod
+    needs: [image, test]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    # Self-hosted runner on the Swarm manager rizqime. Never used by pull requests.
+    runs-on: [self-hosted, fleet-prod]
+    environment: { name: prod, url: https://personifinn.site }
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh deploy/deploy.sh
+
+  prune:
+    name: 5 prune unused images
+    needs: deploy
+    runs-on: [self-hosted, fleet-prod]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Keep the running image and one rollback image per node
+        run: KEEP=1 sh deploy/prune.sh "$IMAGE"
