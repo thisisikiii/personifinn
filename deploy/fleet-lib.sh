@@ -38,3 +38,21 @@ rollback() {
     docker service ps --no-trunc "$s" | head -5
   done
 }
+
+# node_run <name> <constraint> <docker service create args...>: run a one-off container on one node through
+# Swarm and print its output. Uses a one-replica service that never restarts: Swarm jobs (replicated-job,
+# global-job) re-run many times on this cluster. Fails if the task did not complete within about 3 minutes.
+node_run() {
+  _n=$1; _c=$2; shift 2
+  docker service create --detach --quiet --name "$_n" --replicas 1 --restart-condition none \
+    --constraint "$_c" "$@" >/dev/null
+  _s=""
+  for _ in $(seq 1 90); do
+    _s=$(docker service ps "$_n" --format '{{.CurrentState}}' | head -1)
+    case "$_s" in Complete*|Failed*|Rejected*|Shutdown*) break ;; esac
+    sleep 2
+  done
+  docker service logs --raw "$_n" 2>/dev/null
+  docker service rm "$_n" >/dev/null 2>&1 || true
+  case "$_s" in Complete*) return 0 ;; *) echo "$_n: $_s"; return 1 ;; esac
+}

@@ -17,26 +17,26 @@ for repo in $REPOS; do
   unused=0
   # docker image ls lists newest first.
   docker image ls "$repo" --format "{{.ID}} {{.Tag}}" | while read -r id tag; do
-    if [ -n "$(docker ps -q --filter ancestor="$id")" ]; then echo "$(hostname) keep $repo:$tag (running)"; continue; fi
+    if [ -n "$(docker ps -q --filter ancestor="$id")" ]; then echo "$(docker info -f {{.Name}}) keep $repo:$tag (running)"; continue; fi
     unused=$((unused + 1))
-    if [ "$unused" -le "$KEEP" ]; then echo "$(hostname) keep $repo:$tag (rollback)"; continue; fi
-    docker image rm "$repo:$tag" >/dev/null 2>&1 && echo "$(hostname) removed $repo:$tag" || echo "$(hostname) skip $repo:$tag (in use)"
+    if [ "$unused" -le "$KEEP" ]; then echo "$(docker info -f {{.Name}}) keep $repo:$tag (rollback)"; continue; fi
+    docker image rm "$repo:$tag" >/dev/null 2>&1 && echo "$(docker info -f {{.Name}}) removed $repo:$tag" || echo "$(docker info -f {{.Name}}) skip $repo:$tag (in use)"
   done
 done
 docker image prune -f >/dev/null
-echo "$(hostname) disk / $(df -h / | awk "NR==2{print \$5}") used"
+echo "$(docker info -f {{.Name}}) disk / $(df -h / | awk "NR==2{print \$5}") used"
 '
 
-NAME="prune-$(echo "$1" | tr -c 'a-z0-9\n' '-')-$(date +%s)"
-# global-job = one task on every active node, then done. The node's Docker socket is mounted so the task
-# can list and remove that node's images.
-docker service create --detach=false --quiet --name "$NAME" --mode global-job \
-  --restart-condition none \
-  --mount type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock \
-  --env "REPOS=$REPOS" --env "KEEP=$KEEP" \
-  docker:29-cli sh -c "$NODE_SCRIPT" >/dev/null || true
-docker service logs --raw "$NAME" 2>/dev/null | sort
-docker service rm "$NAME" >/dev/null
+# One run per ready node (node_run in fleet-lib.sh). The node's Docker socket is mounted so the task can
+# manage that node's images.
+. "$(dirname "$0")/fleet-lib.sh"
+BASE="prune-$(date +%s)"
+for id in $(docker node ls --format '{{.ID}} {{.Status}} {{.Availability}}' | awk '$2=="Ready" && $3=="Active"{print $1}'); do
+  node_run "$BASE-$id" "node.id==$id" \
+    --mount type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock \
+    --env "REPOS=$REPOS" --env "KEEP=$KEEP" \
+    docker:29-cli sh -c "$NODE_SCRIPT" || echo "node $id: prune did not finish"
+done
 
 # Build cache on this node (the builder) grows with every build. Keep 3 GB so the next build stays fast.
 docker builder prune -f --keep-storage 3gb >/dev/null
