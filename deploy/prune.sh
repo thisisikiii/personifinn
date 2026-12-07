@@ -21,12 +21,13 @@ NODE_SCRIPT='
 set -u
 node=$(docker info -f {{.Name}})
 for repo in $REPOS; do
-  # sort -u: docker image ls can list a tag twice with the containerd image store.
-  docker image ls "$repo" --format "{{.Tag}}" | sort -u | while read -r tag; do
+  # By image ID: on nodes that pulled by digest (Swarm does), the containerd image store cannot find
+  # repo:tag. sort -u: it can also list one image twice.
+  docker image ls "$repo" --format "{{.ID}} {{.Tag}}" | sort -u | while read -r id tag; do
     ref="$repo:$tag"
     case " $KEEP_REFS " in *" $ref "*) echo "$node keep $ref (service current or rollback)"; continue ;; esac
-    if [ -n "$(docker ps -aq --filter ancestor="$ref")" ]; then echo "$node keep $ref (container uses it)"; continue; fi
-    docker image rm "$ref" >/dev/null 2>&1 && echo "$node removed $ref" || echo "$node skip $ref (could not remove)"
+    if [ -n "$(docker ps -aq --filter ancestor="$id")" ]; then echo "$node keep $ref (a container uses it)"; continue; fi
+    docker image rm "$id" >/dev/null 2>&1 && echo "$node removed $ref" || echo "$node skip $ref (could not remove)"
   done
 done
 docker image prune -f >/dev/null
