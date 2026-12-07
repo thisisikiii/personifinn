@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Required files
         run: |
           for f in Dockerfile package-lock.json deploy/stack.yml deploy/deploy.sh deploy/prune.sh deploy/fleet-lib.sh; do
@@ -50,7 +50,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build
         run: docker build --pull -t "$IMAGE:ci" .
       - name: Vulnerability scan (trivy, fail on fixable CRITICAL)
@@ -78,7 +78,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
@@ -96,7 +96,7 @@ jobs:
     environment: { name: prod, url: https://personifinn.site }
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: sh deploy/deploy.sh
 
   prune:
@@ -105,6 +105,6 @@ jobs:
     runs-on: [self-hosted, fleet-prod]
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Keep the running image and one rollback image per node
         run: sh deploy/prune.sh "$IMAGE"
